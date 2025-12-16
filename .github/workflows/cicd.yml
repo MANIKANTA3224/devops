@@ -79,8 +79,9 @@ jobs:
       #############################
       - name: Get Public IP
         working-directory: terraform
-        id: tf_output
-        run: echo "PUBLIC_IP=$(terraform output -raw public_ip)" >> $GITHUB_ENV
+        run: |
+          terraform refresh
+          echo "PUBLIC_IP=$(terraform output -raw public_ip)" >> $GITHUB_ENV
 
       #############################
       # 9. Install Ansible
@@ -91,27 +92,28 @@ jobs:
           sudo apt install -y ansible
 
       #############################
-      # 10. Save SSH Key
+      # 10. Setup SSH Agent (IMPORTANT FIX)
       #############################
-      - name: Save SSH private key
-        run: |
-          mkdir -p ansible/keys
-          echo "${{ secrets.EC2_SSH_KEY }}" > ansible/keys/id_rsa
-          chmod 600 ansible/keys/id_rsa
+      - name: Setup SSH Agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.EC2_SSH_KEY }}
 
       #############################
-      # 11. Run Ansible Playbook
+      # 11. Create Inventory File (FIXED)
+      #############################
+      - name: Create Ansible Inventory
+        run: |
+          echo "[web]" > ansible/inventory.ini
+          echo "$PUBLIC_IP ansible_user=ubuntu ansible_python_interpreter=/usr/bin/python3" >> ansible/inventory.ini
+          echo "---- INVENTORY CONTENT -----"
+          cat ansible/inventory.ini
+
+      #############################
+      # 12. Run Ansible Playbook
       #############################
       - name: Run Ansible Playbook
         working-directory: ansible
         run: |
           echo "Using PUBLIC_IP=$PUBLIC_IP"
-
-          # Create correct inventory file
-          echo "[web]" > inventory.ini
-          echo "$PUBLIC_IP ansible_user=ubuntu ansible_ssh_private_key_file=$(pwd)/keys/id_rsa" >> inventory.ini
-
-          echo "---- INVENTORY CONTENT -----"
-          cat inventory.ini
-
           ansible-playbook -i inventory.ini playbook.yml --ssh-extra-args="-o StrictHostKeyChecking=no"
